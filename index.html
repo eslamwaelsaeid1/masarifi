@@ -316,10 +316,10 @@ details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;alig
    <div class="fld"><label for="cProv">الخدمة</label><select id="cProv"><option value="claude">Claude (Anthropic)</option><option value="url">لينك API تاني (Gemini، OpenRouter، Groq…)</option></select></div>
    <p class="small" id="cAiHint"></p>
    <div class="fld" id="cUrlW" hidden><label for="cUrl">لينك الـ API</label><input id="cUrl" autocomplete="off" dir="ltr" spellcheck="false" placeholder="https://…/v1">
-    <select id="cUrlEx" aria-label="لينكات جاهزة" style="margin-top:6px"><option value="">لينكات جاهزة…</option><option value="https://generativelanguage.googleapis.com/v1beta/openai|gemini-2.5-flash">Google Gemini</option><option value="https://openrouter.ai/api/v1|">OpenRouter</option><option value="https://api.groq.com/openai/v1|">Groq</option><option value="https://api.openai.com/v1|">OpenAI</option></select></div>
+    <select id="cUrlEx" aria-label="لينكات جاهزة" style="margin-top:6px"><option value="">لينكات جاهزة…</option><option value="https://generativelanguage.googleapis.com/v1beta/openai|gemini-3.8-flash">Google Gemini</option><option value="https://openrouter.ai/api/v1|">OpenRouter</option><option value="https://api.groq.com/openai/v1|">Groq</option><option value="https://api.openai.com/v1|">OpenAI</option></select></div>
    <div class="fld"><label for="cKey" id="cKeyLab">Claude API key</label><input id="cKey" type="password" autocomplete="off" dir="ltr" spellcheck="false" placeholder="sk-ant-…"></div>
    <div class="fld" id="cModelW"><label for="cModel">الموديل</label><select id="cModel"></select></div>
-   <div class="fld" id="cModelTxtW" hidden><label for="cModelTxt">اسم الموديل</label><input id="cModelTxt" autocomplete="off" dir="ltr" spellcheck="false" placeholder="مثلاً gemini-2.5-flash"></div>
+   <div class="fld" id="cModelTxtW" hidden><label for="cModelTxt">اسم الموديل</label><input id="cModelTxt" autocomplete="off" dir="ltr" spellcheck="false" placeholder="مثلاً gemini-3.8-flash"></div>
   </div>
  </div>
  <div class="acts" style="margin:0 0 20px"><button class="btn" id="cSave">حفظ واختبار الاتصال</button><span class="small" id="cMsg" style="align-self:center"></span></div>
@@ -403,7 +403,8 @@ function applyOps(d,ops){d=JSON.parse(JSON.stringify(d||emptyData()));d.exp??={}
  for(const o of ops){if(o.t==='s')d.settings=o.d;else{const m=o.t==='e'?d.exp:d.inc;if(o.d)m[o.id]=o.d;else delete m[o.id]}}return d}
 function loadInto(d){E.clear();I.clear();Object.entries(d.exp||{}).forEach(([k,v])=>E.set(k,v));Object.entries(d.inc||{}).forEach(([k,v])=>I.set(k,v));
  if(d.settings)S={...JSON.parse(JSON.stringify(DEF)),...JSON.parse(JSON.stringify(d.settings))}}
-function syncLabel(){const n=QUEUE.length;
+let syncErr='';
+function syncLabel(){if(syncErr){$('sync').textContent=syncErr;return}const n=QUEUE.length;
  $('sync').textContent=!ghOk()?'مش متوصل بـ GitHub لسه — ادخل الإعدادات':n?`${n} تعديل محفوظ على الجهاز، بيترفع على GitHub…`:'محفوظ على GitHub ✓'}
 
 // returns {data,sha} or {data:null} when the file does not exist yet; null on 304
@@ -429,14 +430,16 @@ function flush(){if(flushing)return flushing.then(()=>QUEUE.length&&flush());
    const next=applyOps(rem.data,ops);
    const body={message:`masarifi: ${ops.length} change(s)`,content:b64e(JSON.stringify(next,null,1))};if(rem.sha)body.sha=rem.sha;
    const r=await fetch(ghUrl('contents/data.json'),{method:'PUT',headers:ghH({'Content-Type':'application/json'}),body:JSON.stringify(body)});
-   if(r.status===409||r.status===422){await new Promise(z=>setTimeout(z,400*(tries+1)));continue}
-   if(!r.ok)throw new Error('gh put '+r.status);
+   if((r.status===409||r.status===422)&&tries<3){await new Promise(z=>setTimeout(z,600*(tries+1)));continue}
+   if(!r.ok){let m='';try{m=(await r.json()).message||''}catch{};throw new Error('gh put '+r.status+' '+m)}
    const j=await r.json();SHA=j.content.sha;LS.set('sha',SHA);ETAG=null;LS.set('etag',null);
    BASE=next;LS.set('base',BASE);QUEUE=QUEUE.slice(ops.length);LS.set('queue',QUEUE);
    loadInto(applyOps(BASE,QUEUE));renderAll();
    if(!QUEUE.length)break;
   }
- })().catch(e=>{console.warn(e);$('sync').textContent=/40[13]/.test(e.message)?'GitHub رفض التوكن — راجع الإعدادات':'مفيش اتصال بـ GitHub — التعديلات محفوظة على الجهاز وهتترفع بعدين'}).finally(()=>{flushing=null;if(!/رفض|مفيش/.test($('sync').textContent))syncLabel()});
+ })().then(()=>{syncErr='';syncLabel()}).catch(e=>{console.warn(e);
+  syncErr=/ 40[13]/.test(e.message)?'GitHub رفض التوكن — راجع الإعدادات':/ 404/.test(e.message)?'ريبو البيانات مش لاقيه أو التوكن مش واصل له — راجع الإعدادات':/fetch|network/i.test(e.message)?'مفيش اتصال بـ GitHub — التعديلات محفوظة على الجهاز وهتترفع بعدين':'الرفع على GitHub وقف ('+e.message.replace('gh put ','كود ')+') — هيحاول تاني';
+  $('sync').textContent=syncErr}).finally(()=>{flushing=null});
  return flushing}
 
 async function pull(){if(!ghOk()||flushing)return;
@@ -445,6 +448,7 @@ async function pull(){if(!ghOk()||flushing)return;
   loadInto(applyOps(BASE,QUEUE));renderAll();syncLabel();if(QUEUE.length)flushSoon()}
  catch(e){console.warn(e);$('sync').textContent=/40[13]/.test(e.message)?'GitHub رفض التوكن — راجع الإعدادات':/404/.test(e.message)?'الريبو مش موجود أو التوكن مش واصل له':'مفيش اتصال بـ GitHub — بتشوف آخر نسخة على الجهاز'}}
 
+setInterval(()=>{if(QUEUE.length&&!flushing&&ghOk())flush()},30000);
 function queueOp(op){QUEUE.push(op);LS.set('queue',QUEUE);syncLabel();flushSoon();return true}
 const mkCol=t=>({doc:(id=newId())=>({id,set:async d=>queueOp({t,id,d}),delete:async()=>queueOp({t,id,d:null})})});
 expCol=mkCol('e');incCol=mkCol('i');profRef={set:async o=>queueOp({t:'s',d:o.settings})};
@@ -846,7 +850,11 @@ async function aiParseUrl(text){
  const body={model:CONN.aiModel,messages:[{role:'system',content:sys},{role:'user',content:`Today is ${wd} ${localDay(d)}.\n\nNote:\n${text}`}],response_format:{type:'json_object'}};
  let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+CONN.aiKey},body:JSON.stringify(body)});
  if(r.status===400){delete body.response_format;r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+CONN.aiKey},body:JSON.stringify(body)})}
- if(!r.ok){const e=new Error('http '+r.status);e.status=r.status;throw e}
+ if(!r.ok){let m='';try{let j=await r.json();if(Array.isArray(j))j=j[0];m=j?.error?.message||j?.message||''}catch{}
+  const e=new Error('http '+r.status+' '+m);e.status=r.status;e.detail=m;
+  if(/api.?key|auth|credential|permission|unauthori[sz]ed/i.test(m)||r.status===401||r.status===403)e.badKey=true;
+  if(/model/i.test(m)&&/not found|not supported|unknown|invalid/i.test(m))e.badModel=true;
+  throw e}
  const j=await r.json();let t=j.choices?.[0]?.message?.content||'';
  t=t.replace(/^[\s\S]*?(\{[\s\S]*\})[\s\S]*$/,'$1');
  return JSON.parse(t)}
@@ -871,7 +879,8 @@ $('qGo').onclick=async()=>{
    (r.question?`<div class="warn">${esc(r.question)}</div>`:'')+(!saved.length&&!r.question?'<div class="warn">ملقيتش مبالغ في الكلام ده.</div>':'');
   if(saved.length)$('qText').value='';
  }catch(e){console.warn(e);
-  $('qOut').innerHTML=`<div class="warn">${e.message==='refusal'?'الموديل رفض الطلب ده، جرب تكتبه بشكل تاني.':/401|403|authentication/i.test(e.message+e.status)?'المفتاح مش صحيح، راجعه في الإعدادات.':/404/.test(e.message+e.status)?'اللينك أو اسم الموديل غلط، راجعهم في الإعدادات.':e instanceof SyntaxError?'الموديل رد بشكل مش مفهوم، جرب تاني أو اختار موديل تاني.':/429/.test(e.status)?'طلبات كتير ورا بعض، استنى دقيقة وجرب تاني.':/credit|billing|402/i.test(e.message)?'الرصيد في حساب Claude API خلص.':'حصلت مشكلة في الاتصال بالذكاء الاصطناعي، جرب تاني.'}</div>`}
+  const det=e.detail||e.error?.error?.message||(e.status?'':String(e.message||''));
+  $('qOut').innerHTML=`<div class="warn">${e.badKey?'المفتاح مش مقبول عند الخدمة. اتأكد إنك ناسخه كامل وإنه من نفس الخدمة اللي مختارها (مفتاح Gemini من aistudio.google.com بيبدأ غالباً بـ AIza).':e.badModel?'اسم الموديل مش موجود عند الخدمة دي، غيّره من الإعدادات.':e.message==='refusal'?'الموديل رفض الطلب ده، جرب تكتبه بشكل تاني.':/401|403|authentication/i.test(e.message+e.status)?'المفتاح مش صحيح، راجعه في الإعدادات.':/404/.test(e.message+e.status)?'اللينك أو اسم الموديل غلط، راجعهم في الإعدادات.':e instanceof SyntaxError?'الموديل رد بشكل مش مفهوم، جرب تاني أو اختار موديل تاني.':/429/.test(e.status)?'طلبات كتير ورا بعض، استنى دقيقة وجرب تاني.':/credit|billing|402/i.test(e.message)?'الرصيد في حساب Claude API خلص.':'حصلت مشكلة في الاتصال بالذكاء الاصطناعي، جرب تاني.'}${det?`<div class="small" dir="ltr" style="margin-top:6px">${esc(det.slice(0,200))}</div>`:''}</div>`}
  finally{$('qGo').disabled=false;$('qGo').textContent='سجّل'}};
 $('qText').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))$('qGo').click()});
 $('qOut').onclick=async e=>{
@@ -892,7 +901,7 @@ $('cUrlEx').onchange=e=>{const v=e.target.value;if(!v)return;const [u,m]=v.split
 $('cSave').onclick=async()=>{
  const was=CONN.owner+'/'+CONN.repo;
  CONN={owner:$('cOwner').value.trim(),repo:$('cRepo').value.trim(),token:$('cToken').value.trim(),aiKey:$('cKey').value.trim(),aiProv:$('cProv').value,aiUrl:$('cUrl').value.trim(),aiModel:$('cProv').value==='url'?$('cModelTxt').value.trim():$('cModel').value};
- LS.set('conn',CONN);
+ LS.set('conn',CONN);syncErr='';
  if(was!==CONN.owner+'/'+CONN.repo){BASE=null;SHA=null;ETAG=null;LS.set('base',null);LS.set('sha',null);LS.set('etag',null)}
  $('cMsg').textContent='بيجرب الاتصال…';if(ghOk())$('warn').hidden=true;
  if(!ghOk()){$('cMsg').textContent='اتحفظ. لسه ناقص بيانات GitHub.';return}
