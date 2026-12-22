@@ -843,7 +843,7 @@ async function aiParse(text){
 
 // any service that speaks the OpenAI chat-completions format (Gemini, OpenRouter, Groq, ...)
 // Google: native Gemini API, then Vertex AI express (keys that start with AQ.)
-async function gErr(r){let m='';try{let j=await r.json();if(Array.isArray(j))j=j[0];m=j?.error?.message||''}catch{}
+async function gErr(r){let m='';try{let j=await r.json();if(Array.isArray(j))j=j[0];m=j?.error?.message||'';const rs=j?.error?.details?.find(x=>x.reason)?.reason;if(rs)m+=' ['+rs+']'}catch{}
  const e=new Error('http '+r.status+' '+m);e.status=r.status;e.detail=m;
  if(r.status===401||r.status===403||/api.?key|auth|credential|permission/i.test(m))e.badKey=true;
  if(r.status===404||(/model/i.test(m)&&/not found|not supported|unknown|invalid/i.test(m)))e.badModel=true;return e}
@@ -853,17 +853,17 @@ async function aiParseGoogle(text){
   contents:[{role:'user',parts:[{text:`Today is ${wd} ${localDay(d)}.\n\nNote:\n${text}`}]}],generationConfig:{responseMimeType:'application/json'}});
  const model=(CONN.aiModel||'gemini-2.5-flash').replace(/^models\//,'');
  const hosts=CONN.aiKey.startsWith('AQ.')?['vertex','gemini']:['gemini','vertex'];
- let last;
+ let last,first;
  for(const h of hosts)for(const m of [...new Set([model,'gemini-2.5-flash'])]){
   const url=h==='gemini'?`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`:`https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(m)}:generateContent`;
-  let r;try{r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':CONN.aiKey},body})}catch(e){last=e;continue}
+  let r;try{r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':CONN.aiKey},body,signal:AbortSignal.timeout(40000)})}catch(e){last=e;continue}
   if(r.ok){const j=await r.json();const t=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
    return JSON.parse(t.replace(/^[\s\S]*?(\{[\s\S]*\})[\s\S]*$/,'$1'))}
-  last=await gErr(r);
+  last=await gErr(r);first??=last;
   if(last.badKey)break;          // this key isn't for this host: try the other host
   if(!last.badModel)throw last;  // a real error (quota, ...): stop
  }
- throw last}
+ throw first||last}
 
 async function aiParseUrl(text){
  let base=(CONN.aiUrl||'').trim().replace(/\/+$/,'');if(!base)throw new Error('nourl');
@@ -904,7 +904,7 @@ $('qGo').onclick=async()=>{
   if(saved.length)$('qText').value='';
  }catch(e){console.warn(e);
   const det=e.detail||e.error?.error?.message||(e.status?'':String(e.message||''));
-  $('qOut').innerHTML=`<div class="warn">${e.badKey?'المفتاح مش مقبول عند الخدمة. اتأكد إنك ناسخه كامل وإنه من نفس الخدمة اللي مختارها (مفتاح Gemini من aistudio.google.com بيبدأ غالباً بـ AIza).':e.badModel?'اسم الموديل مش موجود عند الخدمة دي، غيّره من الإعدادات.':e.message==='refusal'?'الموديل رفض الطلب ده، جرب تكتبه بشكل تاني.':/401|403|authentication/i.test(e.message+e.status)?'المفتاح مش صحيح، راجعه في الإعدادات.':/404/.test(e.message+e.status)?'اللينك أو اسم الموديل غلط، راجعهم في الإعدادات.':e instanceof SyntaxError?'الموديل رد بشكل مش مفهوم، جرب تاني أو اختار موديل تاني.':/429/.test(e.status)?'طلبات كتير ورا بعض، استنى دقيقة وجرب تاني.':/credit|billing|402/i.test(e.message)?'الرصيد في حساب Claude API خلص.':'حصلت مشكلة في الاتصال بالذكاء الاصطناعي، جرب تاني.'}${det?`<div class="small" dir="ltr" style="margin-top:6px">${esc(det.slice(0,200))}</div>`:''}</div>`}
+  $('qOut').innerHTML=`<div class="warn">${e.status===403&&/referer|referrer|API_KEY_HTTP_REFERRER|SERVICE_DISABLED|has not been used|disabled|API_KEY_SERVICE_BLOCKED|blocked/i.test(e.detail||'')?'Google رفض المفتاح من الموقع ده. غالباً المفتاح عليه قيود: من Google Cloud Console ← Credentials ← المفتاح، ضيف الموقع https://eslamwaelsaeid1.github.io/* في Website restrictions، واتأكد إن Vertex AI API (أو Generative Language API) متفعّل ومسموح للمفتاح.':e.name==='TimeoutError'?'الخدمة اتأخرت في الرد، جرب تاني.':e.badKey?'المفتاح مش مقبول عند الخدمة. اتأكد إنك ناسخه كامل وإنه من نفس الخدمة اللي مختارها (مفتاح Gemini من aistudio.google.com بيبدأ غالباً بـ AIza).':e.badModel?'اسم الموديل مش موجود عند الخدمة دي، غيّره من الإعدادات.':e.message==='refusal'?'الموديل رفض الطلب ده، جرب تكتبه بشكل تاني.':/401|403|authentication/i.test(e.message+e.status)?'المفتاح مش صحيح، راجعه في الإعدادات.':/404/.test(e.message+e.status)?'اللينك أو اسم الموديل غلط، راجعهم في الإعدادات.':e instanceof SyntaxError?'الموديل رد بشكل مش مفهوم، جرب تاني أو اختار موديل تاني.':/429/.test(e.status)?'طلبات كتير ورا بعض، استنى دقيقة وجرب تاني.':/credit|billing|402/i.test(e.message)?'الرصيد في حساب Claude API خلص.':'حصلت مشكلة في الاتصال بالذكاء الاصطناعي، جرب تاني.'}${det?`<div class="small" dir="ltr" style="margin-top:6px">${esc(det.slice(0,200))}</div>`:''}</div>`}
  finally{$('qGo').disabled=false;$('qGo').textContent='سجّل'}};
 $('qText').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))$('qGo').click()});
 $('qOut').onclick=async e=>{
