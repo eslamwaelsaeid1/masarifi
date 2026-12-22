@@ -842,8 +842,32 @@ async function aiParse(text){
  return JSON.parse(txt)}
 
 // any service that speaks the OpenAI chat-completions format (Gemini, OpenRouter, Groq, ...)
+// Google: native Gemini API, then Vertex AI express (keys that start with AQ.)
+async function gErr(r){let m='';try{let j=await r.json();if(Array.isArray(j))j=j[0];m=j?.error?.message||''}catch{}
+ const e=new Error('http '+r.status+' '+m);e.status=r.status;e.detail=m;
+ if(r.status===401||r.status===403||/api.?key|auth|credential|permission/i.test(m))e.badKey=true;
+ if(r.status===404||(/model/i.test(m)&&/not found|not supported|unknown|invalid/i.test(m)))e.badModel=true;return e}
+async function aiParseGoogle(text){
+ const d=new Date(),wd=d.toLocaleDateString('en-US',{weekday:'long'});
+ const body=JSON.stringify({systemInstruction:{parts:[{text:aiSystem()+`\n\nReply with one JSON object only, matching this JSON schema:\n${JSON.stringify(aiSchema())}`}]},
+  contents:[{role:'user',parts:[{text:`Today is ${wd} ${localDay(d)}.\n\nNote:\n${text}`}]}],generationConfig:{responseMimeType:'application/json'}});
+ const model=(CONN.aiModel||'gemini-2.5-flash').replace(/^models\//,'');
+ const hosts=CONN.aiKey.startsWith('AQ.')?['vertex','gemini']:['gemini','vertex'];
+ let last;
+ for(const h of hosts)for(const m of [...new Set([model,'gemini-2.5-flash'])]){
+  const url=h==='gemini'?`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`:`https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(m)}:generateContent`;
+  let r;try{r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':CONN.aiKey},body})}catch(e){last=e;continue}
+  if(r.ok){const j=await r.json();const t=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
+   return JSON.parse(t.replace(/^[\s\S]*?(\{[\s\S]*\})[\s\S]*$/,'$1'))}
+  last=await gErr(r);
+  if(last.badKey)break;          // this key isn't for this host: try the other host
+  if(!last.badModel)throw last;  // a real error (quota, ...): stop
+ }
+ throw last}
+
 async function aiParseUrl(text){
  let base=(CONN.aiUrl||'').trim().replace(/\/+$/,'');if(!base)throw new Error('nourl');
+ if(/googleapis\.com/.test(base))return aiParseGoogle(text);
  const url=/\/chat\/completions$/.test(base)?base:base+'/chat/completions';
  const d=new Date(),wd=d.toLocaleDateString('en-US',{weekday:'long'});
  const sys=aiSystem()+`\n\nReply with one JSON object only, matching this JSON schema:\n${JSON.stringify(aiSchema())}`;
