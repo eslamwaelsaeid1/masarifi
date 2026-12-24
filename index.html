@@ -161,6 +161,7 @@ h2{font-size:22px;margin:0 0 12px;line-height:1.2}
 table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:8px;border-bottom:1px solid var(--line);text-align:start}th{color:var(--mut);font-weight:600}
 details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+.cr{font-style:normal;font-size:12px;font-weight:700;color:var(--c0);background:color-mix(in srgb,var(--c0) 12%,transparent);border-radius:6px;padding:1px 6px;margin-inline-start:4px}
 .quick{margin-bottom:20px;border:2px solid var(--ink)}
 .quick h2{margin-bottom:8px}
 .qrow{display:flex;gap:8px;align-items:stretch;margin-bottom:6px}
@@ -325,8 +326,8 @@ details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;alig
  <div class="acts" style="margin:0 0 20px"><button class="btn" id="cSave">حفظ واختبار الاتصال</button><span class="small" id="cMsg" style="align-self:center"></span></div>
  <div class="card" style="margin-bottom:14px">
   <div class="row2">
-   <div class="fld"><label for="sRate">سعر الدولار (جنيه)</label><input id="sRate" inputmode="decimal"></div>
-   <div></div>
+   <div class="fld"><label for="sRate" id="sRateLab">سعر الدولار (جنيه)</label><input id="sRate" inputmode="decimal"></div>
+   <div class="small" id="sRates" style="align-self:end"></div>
   </div>
   <div class="lbl">نسبة الميزانية المستهدفة من الدخل (%)</div>
   <div class="row2" id="sTargets"></div>
@@ -454,8 +455,13 @@ const mkCol=t=>({doc:(id=newId())=>({id,set:async d=>queueOp({t,id,d}),delete:as
 expCol=mkCol('e');incCol=mkCol('i');profRef={set:async o=>queueOp({t:'s',d:o.settings})};
 
 const catColor=c=>S.cats.indexOf(c)>=0?COLORS[S.cats.indexOf(c)]||'var(--mut)':'var(--mut)';
-const egpOf=d=>typeof d.egp==='number'?d.egp:(d.cur==='USD'?d.amt*S.rate:d.amt);
-const monthExp=()=>[...E.entries()].map(([id,d])=>({id,...d})).filter(d=>(d.month||String(d.date||'').slice(0,7))===month);
+const isCredit=d=>/credit|كريدت|كردت|ائتمان/i.test(d.pay||'');
+const baseMon=d=>String(d.date||'').slice(0,7)||d.month||'';
+const effMon=d=>{const m=baseMon(d);return m&&isCredit(d)?shiftMon(m,1):m};
+const effDate=d=>isCredit(d)&&d.date?effMon(d)+'-01':d.date;
+const rateFor=m=>{const r=S.rates||{};if(r[m])return r[m];const k=Object.keys(r).filter(x=>x<=m).sort().pop();return k?r[k]:S.rate};
+const egpOf=d=>typeof d.egp==='number'?d.egp:(d.cur==='USD'?d.amt*rateFor(baseMon(d)):d.amt);
+const monthExp=()=>[...E.entries()].map(([id,d])=>({id,...d})).filter(d=>effMon(d)===month);
 const monthInc=()=>[...I.entries()].map(([id,d])=>({id,...d})).filter(d=>d.month===month);
 
 /* ---------- toast ---------- */
@@ -483,7 +489,7 @@ function drawForm(){
  const a=$('fAsset').value;$('fAsset').innerHTML='<option value="">—</option>'+S.assets.map(x=>`<option>${esc(x)}</option>`).join('');$('fAsset').value=a;
  usdHint();
 }
-function usdHint(){const x=num($('fAmt').value);$('fUsd').hidden=F.cur!=='USD';if(F.cur==='USD')$('fUsd').textContent=isFinite(x)?`≈ ${fmt(x*S.rate)} جنيه (سعر ${S.rate})`:`سعر الدولار ${S.rate} جنيه`}
+function usdHint(){const x=num($('fAmt').value),r=rateFor(($('fDate').value||localDay()).slice(0,7));$('fUsd').hidden=F.cur!=='USD';if(F.cur==='USD')$('fUsd').textContent=isFinite(x)?`≈ ${fmt(x*r)} جنيه (سعر ${r})`:`سعر الدولار ${r} جنيه`}
 $('fAmt').addEventListener('input',usdHint);
 $('fCat').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;F.cat=b.dataset.x;F.sub='';drawForm()};
 $('fSub').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;F.sub=F.sub===b.dataset.x?'':b.dataset.x;drawForm()};
@@ -508,7 +514,7 @@ $('fSave').onclick=async()=>{
  const date=$('fDate').value||localDay();
  const old=editing?E.get(editing):null;
  const d={date,month:date.slice(0,7),desc:$('fDesc').value.trim(),cat:F.cat,sub:F.sub,asset:F.cat==='الاستثمار'?$('fAsset').value:'',
-  pay:F.pay,cur:F.cur,amt,egp:Math.round(F.cur==='USD'?amt*S.rate:amt),note:$('fNote').value.trim(),ts:old?.ts||Date.now()};
+  pay:F.pay,cur:F.cur,amt,egp:Math.round(F.cur==='USD'?amt*rateFor(date.slice(0,7)):amt),note:$('fNote').value.trim(),ts:old?.ts||Date.now()};
  if(old?.src)d.src=old.src;
  const ref=editing?expCol.doc(editing):expCol?.doc();if(!ref){toast('الحفظ لسه مش متصل… جرب كمان لحظة');return}
  const wasEdit=!!editing, prev=old;
@@ -543,7 +549,7 @@ function renderSummary(){
    <div class="st ${!up&&bad?'bad':(up&&!bad&&tgt>0?'ok':'')}">${st}</div></div>`}).join('');
  // daily bars
  const [y,m]=month.split('-').map(Number), nd=new Date(y,m,0).getDate(), per=Array(nd).fill(0);
- ex.forEach(x=>{const dd=+String(x.date||'').slice(8,10);if(dd>=1&&dd<=nd)per[dd-1]+=egpOf(x)});
+ ex.forEach(x=>{const dd=+String(effDate(x)||'').slice(8,10);if(dd>=1&&dd<=nd)per[dd-1]+=egpOf(x)});
  const mx=Math.max(...per,1), today=localDay();
  $('days').innerHTML=per.map((v,i)=>`<div style="height:${v/mx*100}%" class="${month+'-'+pad(i+1)===today?'today':''}" data-t="${i+1}: ${fmt(v)}"></div>`).join('');
  $('dLast').textContent=nd;
@@ -565,7 +571,7 @@ function renderLog(){
   let lab=d;try{if(d!=='—'){const[y,m,dd]=d.split('-').map(Number);lab=new Date(y,m-1,dd).toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long'})}}catch{}
   return `<div class="day"><div class="dh"><span>${esc(lab)}</span><span>${fmt(list.reduce((s,x)=>s+egpOf(x),0))}</span></div>`+
   list.map(x=>`<button class="it" data-id="${esc(x.id)}"><i class="dot" style="background:${catColor(x.cat)}"></i>
-   <span class="tx"><b>${esc(x.desc||x.sub||x.cat)}</b><span>${esc([x.cat,x.sub,x.asset,x.pay].filter(Boolean).join(' · '))}</span></span>
+   <span class="tx"><b>${esc(x.desc||x.sub||x.cat)}</b><span>${esc([x.cat,x.sub,x.asset,x.pay].filter(Boolean).join(' · '))}${isCredit(x)?` <em class="cr">يتخصم 1 ${esc(MONTHS[+effMon(x).slice(5,7)-1])}</em>`:''}</span></span>
    <span class="am">${fmt(egpOf(x))}${x.cur==='USD'?`<small>$${esc(x.amt)}</small>`:''}</span></button>`).join('')+'</div>'}).join('');
 }
 $('log').onclick=e=>{const b=e.target.closest('.it');if(b)editExp(b.dataset.id)};
@@ -583,7 +589,7 @@ function renderIncome(){
 }
 $('iSave').onclick=async()=>{const amt=num($('iAmt').value);if(!(amt>0)){toast('اكتب المبلغ');return}
  if(!incCol){toast('الحفظ لسه مش متصل… جرب كمان لحظة');return}
- const cur=$('iCur').value,d={month,source:$('iSrc').value,cur,amt,egp:Math.round(cur==='USD'?amt*S.rate:amt),note:$('iNote').value.trim(),status:$('iStat').value,ts:Date.now()};
+ const cur=$('iCur').value,d={month,source:$('iSrc').value,cur,amt,egp:Math.round(cur==='USD'?amt*rateFor(month):amt),note:$('iNote').value.trim(),status:$('iStat').value,ts:Date.now()};
  const ref=incCol.doc();I.set(ref.id,d);renderAll();
  if(await write(ref,d)){toast('اتسجل الدخل ✓');$('iAmt').value='';$('iNote').value=''}else{I.delete(ref.id);renderAll()}};
 $('incList').onclick=async e=>{const b=e.target.closest('[data-del]');if(!b)return;const id=b.dataset.del,d=I.get(id);
@@ -593,7 +599,9 @@ $('incList').onclick=async e=>{const b=e.target.closest('[data-del]');if(!b)retu
 /* ---------- settings ---------- */
 function renderPrefs(){
  if(document.activeElement?.closest?.('#v-prefs'))return;
- $('sRate').value=S.rate;
+ $('sRate').value=rateFor(month);$('sRateLab').textContent='سعر الدولار في '+monLabel(month)+' (جنيه)';
+ const rs=Object.entries(S.rates||{}).sort().reverse();
+ $('sRates').innerHTML=rs.length?'أسعار الشهور: '+rs.map(([m,r])=>esc(monLabel(m))+' = '+esc(r)).join(' · '):'الشهور اللي ملهاش سعر بتاخد سعر آخر شهر قبلها.';
  $('sTargets').innerHTML=S.cats.map((c,i)=>`<div class="fld"><label for="sT${i}">${esc(c)}</label><input id="sT${i}" inputmode="decimal" value="${esc(S.targets[c]??0)}"></div>`).join('');
  pctTot();
  const L=[['cats','الفئات الرئيسية',S.cats],...S.cats.map((c,i)=>['sub'+i,'بنود: '+c,S.subs[c]||[]]),['pays','طرق الدفع',S.pays],['assets','تفاصيل الاستثمار / الأصل',S.assets],['sources','مصادر الدخل',S.sources]];
@@ -603,7 +611,9 @@ function pctTot(){const t=S.cats.reduce((s,c,i)=>s+(num($('sT'+i)?.value)||0),0)
 $('sTargets').addEventListener('input',pctTot);
 const lines=id=>($(id)?.value||'').split('\n').map(s=>s.trim()).filter(Boolean);
 $('sSave').onclick=async()=>{
- const oldCats=S.cats, n={...S,rate:num($('sRate').value)||S.rate,targets:{},subs:{}};
+ const nr=num($('sRate').value),oldR=rateFor(month);
+ const oldCats=S.cats, n={...S,rates:{...(S.rates||{})},targets:{},subs:{}};
+ if(nr>0){n.rates[month]=nr;const last=Object.keys(n.rates).sort().pop();n.rate=n.rates[last]}
  oldCats.forEach((c,i)=>{n.targets[c]=num($('sT'+i).value)||0;n.subs[c]=lines('sL-sub'+i)});
  n.cats=lines('sL-cats');if(!n.cats.length)n.cats=oldCats;
  n.cats.forEach(c=>{n.targets[c]??=0;n.subs[c]??=[]});
@@ -611,6 +621,10 @@ $('sSave').onclick=async()=>{
  if(!profRef){toast('الحفظ لسه مش متصل…');return}
  S=n;document.activeElement?.blur();renderAll();
  if(await write(profRef,{settings:S}))toast('اتحفظت الإعدادات ✓');
+ if(nr>0&&nr!==oldR){let k=0;
+  for(const[id,d]of E)if(d.cur==='USD'&&baseMon(d)===month){const v={...d,egp:Math.round(d.amt*nr)};E.set(id,v);await write(expCol.doc(id),v);k++}
+  for(const[id,d]of I)if(d.cur==='USD'&&d.month===month){const v={...d,egp:Math.round(d.amt*nr)};I.set(id,v);await write(incCol.doc(id),v);k++}
+  if(k){renderAll();toast(`اتحفظت الإعدادات ✓ واتحسب ${k} مبلغ بالدولار بالسعر الجديد`)}}
 };
 
 /* ---------- import / export ---------- */
@@ -618,6 +632,7 @@ function loadXLSX(){return window.XLSX?Promise.resolve():new Promise((res,rej)=>
 const toDay=v=>{if(v instanceof Date)return localDay(v);if(typeof v==='number'){const d=new Date(Math.round((v-25569)*864e5));return d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate())}
  const s=String(v||'').trim();return /^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):''};
 const clean=v=>v==null?'':String(v).trim();
+$('fDate').addEventListener('change',usdHint);
 $('xFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
  if(!ready){$('xMsg').textContent='الحفظ لسه مش متصل، استنى لحظة وجرب تاني.';return}
  $('xMsg').textContent='بيقرا الملف…';
@@ -638,11 +653,11 @@ $('xFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)
   ex.slice(2).forEach((r,i)=>{if(!r)return;const amt=num(r[9]);if(!(amt>0)||clean(r[0])==='الإجمالي')return;
    const date=toDay(r[1])||last;last=date;const sub=clean(r[5]),cur=clean(r[8])||'EGP',cat=clean(r[4])||subCat[sub]||S.cats[0];
    const egp=num(r[10]);
-   jobs.push([expCol.doc('x'+(i+3)),{date,month:date.slice(0,7),desc:clean(r[3]),cat,sub,asset:clean(r[6]),pay:clean(r[7]),cur,amt,egp:Math.round(egp>0?egp:(cur==='USD'?amt*S.rate:amt)),note:clean(r[11]),ts:Date.parse(date)+i,src:'excel'}])});
+   jobs.push([expCol.doc('x'+(i+3)),{date,month:date.slice(0,7),desc:clean(r[3]),cat,sub,asset:clean(r[6]),pay:clean(r[7]),cur,amt,egp:Math.round(egp>0?egp:(cur==='USD'?amt*rateFor(date.slice(0,7)):amt)),note:clean(r[11]),ts:Date.parse(date)+i,src:'excel'}])});
   const inc=rows('Income');
   inc.slice(2).forEach((r,i)=>{if(!r)return;const amt=num(r[4]),m=clean(r[1]);if(!(amt>0)||!/^\d{4}-\d{2}/.test(m))return;
    const cur=clean(r[3])||'EGP',egp=num(r[5]);
-   jobs.push([incCol.doc('x'+(i+3)),{month:m.slice(0,7),source:clean(r[2]),cur,amt,egp:Math.round(egp>0?egp:(cur==='USD'?amt*S.rate:amt)),note:clean(r[6]),status:clean(r[7])||'مسجل',ts:i,src:'excel'}])});
+   jobs.push([incCol.doc('x'+(i+3)),{month:m.slice(0,7),source:clean(r[2]),cur,amt,egp:Math.round(egp>0?egp:(cur==='USD'?amt*rateFor(m.slice(0,7)):amt)),note:clean(r[6]),status:clean(r[7])||'مسجل',ts:i,src:'excel'}])});
   for(const[ref,d]of jobs){try{await ref.set(d);cnt++}catch{}$('xMsg').textContent=`بيحفظ… ${cnt} من ${jobs.length}`}
   $('xMsg').textContent=`تم ✓ اتنقل ${cnt} صف (مصروفات ودخل) والإعدادات.`;renderAll();
  }catch(err){$('xMsg').textContent='ما قدرتش أقرا الملف. اتأكد إنه ملف الإكسيل بتاع المصاريف.'}};
@@ -659,9 +674,9 @@ let scope='m';
 const tip=$('tip');
 const daysIn=m=>{const[y,mm]=m.split('-').map(Number);return new Date(y,mm,0).getDate()};
 function scopeMonths(){
- if(scope==='all'){const s=new Set([...E.values()].map(d=>d.month||String(d.date||'').slice(0,7)).concat([...I.values()].map(d=>d.month)));return [...s].filter(Boolean).sort()}
+ if(scope==='all'){const s=new Set([...E.values()].map(effMon).concat([...I.values()].map(d=>d.month)));return [...s].filter(Boolean).sort()}
  const n=scope==='m'?1:+scope;return Array.from({length:n},(_,i)=>shiftMon(month,i-n+1))}
-const inMonths=(ms,d)=>ms.includes(d.month||String(d.date||'').slice(0,7));
+const inMonths=(ms,d)=>ms.includes(d.month&&!d.date?d.month:effMon(d));
 function elapsedDays(ms){const td=localDay(),tm=td.slice(0,7);return ms.reduce((s,m)=>s+(m<tm?daysIn(m):m===tm?+td.slice(8):0),0)}
 const pctS=(a,b)=>b>0?(a/b*100).toFixed(a/b<.1?1:0)+'%':'—';
 const sumBy=(list,key)=>{const o={};list.forEach(x=>{const k=(typeof key==='function'?key(x):x[key])||'غير محدد';(o[k]??={v:0,n:0}).v+=egpOf(x);o[k].n++});return Object.entries(o).map(([k,a])=>({k,...a})).sort((a,b)=>b.v-a.v)};
@@ -725,7 +740,7 @@ function renderStats(){
  // weekday
  const WD=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'],wv=Array(7).fill(0),wc=Array(7).fill(0);
  const sp=ex.filter(x=>x.cat!=='الاستثمار');
- sp.forEach(x=>{const[y,m,d]=String(x.date).split('-').map(Number);if(!d)return;wv[new Date(y,m-1,d).getDay()]+=egpOf(x)});
+ sp.forEach(x=>{const[y,m,d]=String(effDate(x)).split('-').map(Number);if(!d)return;wv[new Date(y,m-1,d).getDay()]+=egpOf(x)});
  // count occurrences of each weekday in elapsed scope days
  ms.forEach(m=>{const n=m===localDay().slice(0,7)?+localDay().slice(8):m<localDay().slice(0,7)?daysIn(m):0;const[y,mm]=m.split('-').map(Number);for(let d=1;d<=n;d++)wc[new Date(y,mm-1,d).getDay()]++});
  const wa=wv.map((v,i)=>wc[i]?v/wc[i]:0),wm=Math.max(...wa,1);
@@ -770,7 +785,7 @@ function drawCum(ex){
  const el=$('chCum');
  if(scope!=='m'){el.innerHTML='<div class="empty">الرسم ده للشهر الواحد — اختار «الشهر المختار».</div>';cumData=null;return}
  const nd=daysIn(month),per=Array(nd).fill(0),inv=Array(nd).fill(0);
- ex.forEach(x=>{const d=+String(x.date).slice(8,10);if(d>=1&&d<=nd)(x.cat==='الاستثمار'?inv:per)[d-1]+=egpOf(x)});
+ ex.forEach(x=>{const d=+String(effDate(x)).slice(8,10);if(d>=1&&d<=nd)(x.cat==='الاستثمار'?inv:per)[d-1]+=egpOf(x)});
  const tInc=[...I.values()].filter(d=>d.month===month&&d.status!=='ملغي').reduce((s,x)=>s+egpOf(x),0);
  const bud=tInc*S.cats.filter(c=>!UP.includes(c)).reduce((s,c)=>s+(+S.targets[c]||0),0)/100;
  const td=localDay(),last=month===td.slice(0,7)?+td.slice(8):month<td.slice(0,7)?nd:0;
@@ -890,7 +905,7 @@ $('qGo').onclick=async()=>{
  try{
   const r=await aiParse(text),saved=[];
   for(const it of r.items||[]){const amt=+it.amount;if(!(amt>0))continue;
-   const date=/^\d{4}-\d{2}-\d{2}$/.test(it.date)?it.date:localDay(),cur=it.currency==='USD'?'USD':'EGP',egp=Math.round(cur==='USD'?amt*S.rate:amt);
+   const date=/^\d{4}-\d{2}-\d{2}$/.test(it.date)?it.date:localDay(),cur=it.currency==='USD'?'USD':'EGP',egp=Math.round(cur==='USD'?amt*rateFor(date.slice(0,7)):amt);
    if(it.kind==='income'){const ref=incCol.doc(),d={month:date.slice(0,7),source:it.source||'أخرى',cur,amt,egp,note:it.description||'',status:'مسجل',ts:Date.now(),src:'ai'};
     I.set(ref.id,d);await ref.set(d);saved.push({k:'i',id:ref.id,d})}
    else{const cat=S.cats.includes(it.category)?it.category:S.cats[0],ref=expCol.doc(),
